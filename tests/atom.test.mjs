@@ -6,7 +6,11 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 
@@ -141,4 +145,50 @@ test('yank takes a version back from ranges, not from its number (G15)', { skip:
 test('what the guest may not see is not there (G11)', { skip: !ready }, async () => {
   await fails(guest.call('read', { name, range: '1.0.0' }), 'atom.not_found');
   await fails(guest.call('publish', { name, version: '9.0.0', kind: 'fnet.flow', doc }), 'atom.not_found');
+});
+
+/** A small package, packed as the CLI packs a build: `bun pm pack`, the layout of `npm pack`. */
+function pack(version, text) {
+  const dir = mkdtempSync(join(tmpdir(), 'atom-registry-'));
+  mkdirSync(join(dir, 'p', 'dist'), { recursive: true });
+  writeFileSync(join(dir, 'p', 'package.json'), JSON.stringify({ name: '@probe/files', version, files: ['dist/*'] }));
+  writeFileSync(join(dir, 'p', 'dist', 'index.js'), text);
+  execFileSync('bun', ['pm', 'pack', '--destination', join(dir, 'out')], { cwd: join(dir, 'p'), stdio: 'ignore' });
+  const file = join(dir, 'out', readdirSync(join(dir, 'out'))[0]);
+  return { dir, file, digest: `sha256-${createHash('sha256').update(readFileSync(file)).digest('hex')}` };
+}
+
+test('publish sends the archive, and download brings the same bytes back (G16 to G20)', { skip: !ready }, async () => {
+  const files = `${scope}/files`;
+  const packed = pack('1.0.0', 'export default 1;\n');
+
+  const first = await atom.call('publish', { name: files, version: '1.0.0', kind: 'fnet.node', doc, file: packed.file });
+  assert.equal(first.again, false);
+  assert.equal(first.version.files.build.digest, packed.digest);
+  assert.equal(first.version.files.build.size, readFileSync(packed.file).length);
+  assert.equal(first.version.files.build.count, 2);     // package.json and dist/index.js
+
+  // The same publish again: the archive is sent again (it may), and the version is answered.
+  const again = await atom.call('publish', { name: files, version: '1.0.0', kind: 'fnet.node', doc, file: packed.file });
+  assert.equal(again.again, true);
+
+  // Other bytes under the same number are another publish.
+  const other = pack('1.0.0', 'export default 2;\n');
+  await fails(atom.call('publish', { name: files, version: '1.0.0', doc, file: other.file }), 'version.exists');
+
+  const to = join(packed.dir, 'back', 'files-1.0.0.tgz');
+  const saved = await atom.call('download', { name: files, version: '1.0.0', to });
+  assert.equal(saved.digest, packed.digest);
+  assert.deepEqual(readFileSync(to), readFileSync(packed.file));
+
+  // By a range: the highest version it gives is the one fetched.
+  const next = pack('1.1.0', 'export default 3;\n');
+  await atom.call('publish', { name: files, version: '1.1.0', doc, file: next.file });
+  const latest = await atom.call('download', { name: files, version: '^1', to: join(packed.dir, 'back', 'latest.tgz') });
+  assert.equal(latest.digest, next.digest);
+});
+
+test('a version without files has none to fetch; the guest fetches nothing (G20)', { skip: !ready }, async () => {
+  await fails(atom.call('download', { name, version: '1.0.0', to: join(tmpdir(), 'never.tgz') }), 'was published without files');
+  await fails(guest.call('download', { name: `${scope}/files`, version: '1.0.0', to: join(tmpdir(), 'never.tgz') }), 'atom.not_found');
 });

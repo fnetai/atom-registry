@@ -177,6 +177,9 @@ download:
         call: read
         args: { name: v::name, range: v::version, url: v::url, token: v::token }
         result: found
+    - none:
+        if::e::!v.found.value.version.files.build:
+          raise: e::`${v.name} ${v.found.value.version.version} was published without files; there is no archive to fetch.`
     - where:
         call: path
         args: { of: files, name: v::name, version: v::found.value.version.version }

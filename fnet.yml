@@ -16,8 +16,9 @@ targets:
 
 commands:
   test:
-    description: Check the rules of names, versions and ranges, then play the tools without an Atom
+    description: Check the rules of names, versions and ranges, play the tools, then call them against an Atom when ATOM_URL and ATOM_TOKEN are set
     usage: frun test
     steps:
-      - node --test tests/*.test.mjs
+      - node --test tests/address.test.mjs
       - fnet play
+      - node --test tests/atom.test.mjs

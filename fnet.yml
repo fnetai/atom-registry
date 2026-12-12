@@ -1,0 +1,23 @@
+name: atom-registry
+
+flows: g::file://./src/index.yml
+
+features:
+  s::runtime.type: bun
+
+targets:
+  npm-default:
+    type: npm
+    enabled: false
+    version: "0.1.0"
+    params:
+      # bin: some-bin-name
+      name: "@fnet/atom-registry"
+
+commands:
+  test:
+    description: Check the rules of names, versions and ranges, then play the tools without an Atom
+    usage: frun test
+    steps:
+      - node --test tests/*.test.mjs
+      - fnet play

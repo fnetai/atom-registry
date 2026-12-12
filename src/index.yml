@@ -1,0 +1,209 @@
+$meta:
+  subject: the registry of an Atom, from a program
+  notes:
+    - |
+      Each flow is one thing a program does with the registry of an Atom
+      (fnetai/atom, the-registry.md), and a tool of the MCP server of this
+      project. The Atom and the token come from the environment (ATOM_URL,
+      ATOM_TOKEN); a caller of the library may give url and token instead.
+
+$play:
+  entry: mcp
+  steps:
+    - tools: [whoami, can-publish, make-scope, publish, read, versions, download, yank]
+    - input:
+        type: object
+        properties:
+          name: {}
+          version: {}
+          kind: { type: string, default: "" }
+          doc: { type: object, default: {} }
+          file: { type: string, default: "" }
+          url: { type: string, default: "" }
+          token: { type: string, default: "" }
+        required: [name, version]
+      of: publish
+    # Without an Atom to ask, a tool says so; it does not guess one.
+    - call: whoami
+    - fails: "Error: No address of an Atom: give url, or set ATOM_URL (for example http://127.0.0.1:4280)."
+    # A name that is not @scope/name is refused before any request is made.
+    - call: read
+      with: { name: acme/login, range: "^1.2", url: "http://127.0.0.1:9" }
+    - fails: 'Error: The name "acme/login" is not @scope/name.'
+
+main:
+  steps:
+    - say:
+        return: "The registry of an Atom: whoami, can-publish, make-scope, publish, read, versions, download, yank. Ask through the MCP server (fnet cli --cli-mode mcp), or run a flow of this package."
+
+whoami:
+  tool: Says whose token this is, and what it may do (GET /api/v1/me).
+  params:
+    - url: ""
+    - token: ""
+  steps:
+    - ask:
+        call: request
+        args: { url: v::url, token: v::token, path: /api/v1/me }
+        result: answer
+    - done:
+        return: v::answer.body
+
+can-publish:
+  tool: Says whether this token could publish a new version of a name now.
+  params:
+    - name
+    - url: ""
+    - token: ""
+  steps:
+    - where:
+        call: path
+        args: { of: can, name: v::name }
+        result: where
+    - ask:
+        call: request
+        args: { url: v::url, token: v::token, path: v::where }
+        result: answer
+    - done:
+        return: v::answer.body
+
+make-scope:
+  tool: Makes a scope (@scope), owned by whoever asks. A scope that is there is answered as it is.
+  params:
+    - scope
+    - url: ""
+    - token: ""
+  steps:
+    - where:
+        call: path
+        args: { of: scope, scope: v::scope }
+        result: where
+    - ask:
+        call: request
+        args: { url: v::url, token: v::token, method: PUT, path: v::where }
+        result: answer
+    - done:
+        return: v::answer.body
+
+publish:
+  tool: Publishes one version of @scope/name. A version is published once; the same publish may be sent again.
+  params:
+    - name
+    - version
+    - kind: ""
+    - doc: {}
+    - file: ""
+    - url: ""
+    - token: ""
+  steps:
+    - archive:
+        if::e::v.file:
+          steps:
+            - measure:
+                call: digest
+                args: { file: v::file }
+                result: archive
+            - whereto:
+                call: path
+                args: { of: upload, name: v::name, digest: v::archive.digest }
+                result: uploadPath
+            - send:
+                call: send-archive
+                args: { url: v::url, token: v::token, path: v::uploadPath, file: v::file }
+                result: sent
+    - where:
+        call: path
+        args: { of: version, name: v::name, version: v::version }
+        result: where
+    - body:
+        assign:
+          - body: "e::({ ...(v.kind ? { kind: v.kind } : {}), doc: v.doc || {}, ...(v.archive ? { files: { build: v.archive.digest } } : {}) })"
+    - ask:
+        call: request
+        args: { url: v::url, token: v::token, method: PUT, path: v::where, json: v::body }
+        result: answer
+    - done:
+        return: "e::({ ...v.answer.body, again: v.answer.status === 200 })"
+
+read:
+  tool: Reads a version of @scope/name, by its exact number or as the highest in a range (^1.2).
+  params:
+    - name
+    - range
+    - url: ""
+    - token: ""
+  steps:
+    - where:
+        call: path
+        args: { of: range, name: v::name, range: v::range }
+        result: where
+    - ask:
+        call: request
+        args: { url: v::url, token: v::token, path: v::where }
+        result: answer
+    - done:
+        return: v::answer.body
+
+versions:
+  tool: Lists the versions of @scope/name, highest first.
+  params:
+    - name
+    - limit: 20
+    - after: ""
+    - url: ""
+    - token: ""
+  steps:
+    - where:
+        call: path
+        args: { of: list, name: v::name, limit: v::limit, after: v::after }
+        result: where
+    - ask:
+        call: request
+        args: { url: v::url, token: v::token, path: v::where }
+        result: answer
+    - done:
+        return: v::answer.body
+
+download:
+  tool: Fetches the archive of a version into a file, checked against the digest the version names.
+  params:
+    - name
+    - version
+    - to
+    - url: ""
+    - token: ""
+  steps:
+    - which:
+        call: read
+        args: { name: v::name, range: v::version, url: v::url, token: v::token }
+        result: found
+    - where:
+        call: path
+        args: { of: files, name: v::name, version: v::found.value.version.version }
+        result: where
+    - save:
+        call: save-archive
+        args: { url: v::url, token: v::token, path: v::where, to: v::to, digest: v::found.value.version.files.build.digest }
+        result: saved
+    - done:
+        return: v::saved
+
+yank:
+  tool: Takes a version back (no range gives it any more; its exact number still reads), or gives it again.
+  params:
+    - name
+    - version
+    - yanked: true
+    - url: ""
+    - token: ""
+  steps:
+    - where:
+        call: path
+        args: { of: version, name: v::name, version: v::version }
+        result: where
+    - ask:
+        call: request
+        args: { url: v::url, token: v::token, method: PUT, path: "e::`${v.where}/yanked`", json: "e::({ yanked: v.yanked })" }
+        result: answer
+    - done:
+        return: v::answer.body

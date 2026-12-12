@@ -1,0 +1,19 @@
+# What this repo tells the Flownet expert about itself.
+#
+# Everything under .justai/ is synced by fnetai/expert-sync into the `flownet` dataset (the
+# action's default, so no `dataset:` line). .justai/expert/reference/atom-registry.md is the
+# reference: what each flow asks of an Atom and gives back, for a developer or an agent who
+# publishes into an Atom, reads from one, or wants to see a client written as a flow project.
+#
+# Two sources are synced with it:
+#
+#   src/     the flows (one for each request, with the play list of the tools) and the
+#            functions they call
+#   tests/   the rules as tests, and the flows called against an Atom that runs
+#
+# Patterns match the file name and folders are searched already.
+sources:
+  - dir: src
+    patterns: ["*"]
+  - dir: tests
+    patterns: ["*"]

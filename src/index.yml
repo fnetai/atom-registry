@@ -3,9 +3,15 @@ $meta:
   notes:
     - |
       Each flow is one thing a program does with the registry of an Atom
-      (fnetai/atom, the-registry.md), and a tool of the MCP server of this
-      project. The Atom and the token come from the environment (ATOM_URL,
-      ATOM_TOKEN); a caller of the library may give url and token instead.
+      (fnetai/atom, the-registry.md). An agent reaches it as a tool of the
+      MCP server of this project, a program as a function of the package:
+      engine.flow("publish").run({ name, version, file }).
+    - |
+      The Atom and the token come from the environment (ATOM_URL,
+      ATOM_TOKEN). A tool takes neither: a token given to a tool would pass
+      through the model that calls it. A caller of the library may give url
+      and token; the token of the environment is sent to the Atom of the
+      environment and to no other.
 
 $play:
   entry: mcp
@@ -14,21 +20,16 @@ $play:
     - input:
         type: object
         properties:
-          name: {}
-          version: {}
-          kind: { type: string, default: "" }
-          doc: { type: object, default: {} }
-          file: { type: string, default: "" }
-          url: { type: string, default: "" }
-          token: { type: string, default: "" }
-        required: [name, version]
-      of: publish
+          name: { type: string, description: "The name, @scope/name" }
+          range: { type: string, description: "An exact version, or a range as npm writes it" }
+        required: [name, range]
+      of: read
     # Without an Atom to ask, a tool says so; it does not guess one.
     - call: whoami
     - fails: "Error: No address of an Atom: give url, or set ATOM_URL (for example http://127.0.0.1:4280)."
     # A name that is not @scope/name is refused before any request is made.
     - call: read
-      with: { name: acme/login, range: "^1.2", url: "http://127.0.0.1:9" }
+      with: { name: acme/login, range: "^1.2" }
     - fails: 'Error: The name "acme/login" is not @scope/name.'
 
 main:
@@ -37,7 +38,11 @@ main:
         return: "The registry of an Atom: whoami, can-publish, make-scope, publish, read, versions, download, yank. Ask through the MCP server (fnet cli --cli-mode mcp), or run a flow of this package."
 
 whoami:
-  tool: Says whose token this is, and what it may do (GET /api/v1/me).
+  tool:
+    title: Who am I
+    description: Says whose token this server asks with, and what the token may do.
+    input: { type: object, properties: {} }
+    annotations: { readOnlyHint: true }
   params:
     - url: ""
     - token: ""
@@ -50,7 +55,15 @@ whoami:
         return: v::answer.body
 
 can-publish:
-  tool: Says whether this token could publish a new version of a name now.
+  tool:
+    title: May I publish
+    description: Says whether this server's token could publish a new version of a name now. Ask before a publish, to refuse early.
+    input:
+      type: object
+      properties:
+        name: { type: string, description: "The name, @scope/name" }
+      required: [name]
+    annotations: { readOnlyHint: true }
   params:
     - name
     - url: ""
@@ -68,7 +81,15 @@ can-publish:
         return: v::answer.body
 
 make-scope:
-  tool: Makes a scope (@scope), owned by whoever asks. A scope that is there is answered as it is.
+  tool:
+    title: Make a scope
+    description: Makes a scope (@scope), owned by whoever asks. A scope that is there is answered as it is. A publish makes its scope too when the token may; this is for making one ahead, for a token that is bound to it.
+    input:
+      type: object
+      properties:
+        scope: { type: string, description: "The scope, with its @: @acme" }
+      required: [scope]
+    annotations: { readOnlyHint: false, idempotentHint: true }
   params:
     - scope
     - url: ""
@@ -86,7 +107,19 @@ make-scope:
         return: v::answer.body
 
 publish:
-  tool: Publishes one version of @scope/name. A version is published once; the same publish may be sent again.
+  tool:
+    title: Publish a version
+    description: Publishes one version of @scope/name, with its archive when a file is given. A version is published once and never changes; the same publish may be sent again and is answered with the version that is there (again is then true). Another content under a number that is taken fails with version.exists.
+    input:
+      type: object
+      properties:
+        name: { type: string, description: "The name, @scope/name" }
+        version: { type: string, description: "An exact version: 1.2.3, or 1.3.0-rc.1" }
+        kind: { type: string, description: "What it is, needed for the first version of a name: fnet.flow, fnet.node, fnet.form, fnet.package or fnet.resource" }
+        doc: { type: object, description: "What the version says of itself (runtime, entries, description ...)" }
+        file: { type: string, description: "The path of the archive of the build (.tgz, as bun pm pack or npm pack makes it); without it the version has no files" }
+      required: [name, version]
+    annotations: { readOnlyHint: false, idempotentHint: true }
   params:
     - name
     - version
@@ -126,7 +159,16 @@ publish:
         return: "e::({ ...v.answer.body, again: v.answer.status === 200 })"
 
 read:
-  tool: Reads a version of @scope/name, by its exact number or as the highest in a range (^1.2).
+  tool:
+    title: Read a version
+    description: Reads one version of @scope/name with what it says of itself, by its exact number or as the highest that a range gives (^1.2, >=1.0.0 <2.0.0, *). A range gives no version that was taken back.
+    input:
+      type: object
+      properties:
+        name: { type: string, description: "The name, @scope/name" }
+        range: { type: string, description: "An exact version, or a range as npm writes it" }
+      required: [name, range]
+    annotations: { readOnlyHint: true }
   params:
     - name
     - range
@@ -145,7 +187,17 @@ read:
         return: v::answer.body
 
 versions:
-  tool: Lists the versions of @scope/name, highest first.
+  tool:
+    title: List the versions
+    description: Lists the versions of @scope/name, highest first, in pages. next is the version to ask after for the page that follows, or null.
+    input:
+      type: object
+      properties:
+        name: { type: string, description: "The name, @scope/name" }
+        limit: { type: number, description: "How many in a page, 1 to 100", default: 20 }
+        after: { type: string, description: "Begin below this version (the next of the page before)" }
+      required: [name]
+    annotations: { readOnlyHint: true }
   params:
     - name
     - limit: 20
@@ -165,7 +217,17 @@ versions:
         return: v::answer.body
 
 download:
-  tool: Fetches the archive of a version into a file, checked against the digest the version names.
+  tool:
+    title: Fetch the archive
+    description: Fetches the archive of a version into a file on this machine. The bytes are checked against the digest the version names before anything is written.
+    input:
+      type: object
+      properties:
+        name: { type: string, description: "The name, @scope/name" }
+        version: { type: string, description: "An exact version, or a range: the highest it gives is fetched" }
+        to: { type: string, description: "The path of the file to write (.tgz)" }
+      required: [name, version, to]
+    annotations: { readOnlyHint: false }
   params:
     - name
     - version
@@ -192,7 +254,17 @@ download:
         return: v::saved
 
 yank:
-  tool: Takes a version back (no range gives it any more; its exact number still reads), or gives it again.
+  tool:
+    title: Take a version back
+    description: Takes a version back, so that no range gives it any more; its exact number still reads, and what was built with it still builds. With yanked false it is given again.
+    input:
+      type: object
+      properties:
+        name: { type: string, description: "The name, @scope/name" }
+        version: { type: string, description: "The exact version" }
+        yanked: { type: boolean, description: "true takes it back, false gives it again", default: true }
+      required: [name, version]
+    annotations: { readOnlyHint: false, idempotentHint: true }
   params:
     - name
     - version

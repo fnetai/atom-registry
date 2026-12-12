@@ -1,5 +1,9 @@
 name: atom-registry
 
+npm::description: "The registry of an Atom, from a program: publish, read and fetch versions. Each operation is a flow, a tool of the MCP server and a function of the library."
+
+s::repo.url: https://github.com/fnetai/atom-registry.git
+
 flows: g::file://./src/index.yml
 
 features:
@@ -8,17 +12,23 @@ features:
 targets:
   npm-default:
     type: npm
-    enabled: false
+    enabled: true
     version: "0.1.0"
     params:
-      # bin: some-bin-name
+      bin: atom-registry
       name: "@fnet/atom-registry"
 
 commands:
   test:
-    description: Check the rules of names, versions and ranges, play the tools, then call them against an Atom when ATOM_URL and ATOM_TOKEN are set
+    description: Check the rules (names, versions, ranges, where a token may go), play the tools, then call them against an Atom when ATOM_URL and ATOM_TOKEN are set
     usage: frun test
     steps:
-      - node --test tests/address.test.mjs
-      - fnet play
+      - node --test tests/address.test.mjs tests/settings.test.mjs
+      - env -u ATOM_URL -u ATOM_TOKEN fnet play
       - node --test tests/atom.test.mjs
+
+  deploy:
+    description: Publish the package to npm
+    usage: frun deploy
+    steps:
+      - fnet deploy

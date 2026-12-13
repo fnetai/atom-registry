@@ -1,6 +1,6 @@
 name: atom-registry
 
-npm::description: "The registry of an Atom, from a program: publish, read and fetch versions. Each operation is a flow, a tool of the MCP server and a function of the library."
+npm::description: "The registry of an Atom, from a program: publish, read and fetch versions, let a version run, and write the address of the gateway that serves it. Each operation is a flow, a tool of the MCP server and a function of the library."
 
 s::repo.url: https://github.com/fnetai/atom-registry.git
 

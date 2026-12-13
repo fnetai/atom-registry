@@ -3,6 +3,8 @@
 // Atom answers a failure as { "error": "<name>" } with a status. Here that becomes an error
 // whose name is that name (version.exists, files.unknown, permission.denied ...), with the
 // status and the whole answer on it, so that a caller decides by the name and never by a text.
+// Where the answer says which field is wrong (address.refused, flow.unfit), the message says it
+// too, since that is what tells a person what to fix.
 
 import settings from './settings.js';
 
@@ -24,7 +26,21 @@ const MESSAGES = {
   'files.no_space': 'Atom has no room left for archives.',
   'atom.name_taken': 'A scope of that name, or one that reads the same, is there already.',
   'atom.too_many': 'That entry holds as many versions as it may.',
+  'atom.changed': 'The atom was changed by someone else meanwhile; nothing was written. Read it again.',
+  'atom.kept': 'Atom keeps that atom as it is.',
+  'address.refused': 'Atom refused the address: a name or a serves that is not one, or the files or the flow of an entry this token may not get.',
+  'address.unknown': 'No address there serves anything this token may get.',
+  'flow.unfit': 'Atom will not let that file run: it is no file of the archive, is too long, is no module, or imports what is not Bun\'s own.',
+  'sign_in.again': 'Atom asks for the proof of signing in again; a token of an administrator that names flow.run needs none.',
+  'sign_in.too_many': 'Too many tries; wait before the next.',
 };
+
+/** What a refusal names as wrong, in words: Atom's `field`, and the `import` of flow.unfit. */
+function wrong(answer) {
+  if (typeof answer?.field !== 'string') return '';
+  const imported = typeof answer.import === 'string' ? `, ${JSON.stringify(answer.import)}` : '';
+  return `What is wrong: ${answer.field}${imported}.`;
+}
 
 /**
  * @param {Object} input
@@ -70,7 +86,7 @@ export default async function request({ url, token, method = 'GET', path, json, 
   try { answer = await response.json(); }
   catch { /* an answer with nothing in it, as a body too long for the server gets */ }
   const name = typeof answer?.error === 'string' ? answer.error : `http.${response.status}`;
-  const error = new Error(`${method} ${path}: ${name} (${response.status}). ${MESSAGES[name] || ''}`.trim());
+  const error = new Error([`${method} ${path}: ${name} (${response.status}).`, MESSAGES[name], wrong(answer)].filter(Boolean).join(' '));
   error.name = name;
   error.status = response.status;
   error.answer = answer;

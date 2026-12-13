@@ -27,8 +27,9 @@ export function packageOf(serves) {
 
 /** What a serves gives, in words. */
 export function describe(serves) {
-  if (serves?.files) return `the files of ${serves.files.of} ${serves.files.version ?? '*'}`;
-  if (serves?.flow) return `the flow ${serves.flow.flow ?? 'main'} of ${serves.flow.of} ${serves.flow.version ?? '*'}`;
+  const version = (said) => (said.version ? ` ${said.version}` : '');
+  if (serves?.files) return `the files of ${serves.files.of}${version(serves.files)}`;
+  if (serves?.flow) return `the flow ${serves.flow.flow ?? 'main'} of ${serves.flow.of}${version(serves.flow)}`;
   if (serves?.redirect) return `a redirect to ${serves.redirect.to ?? JSON.stringify(serves.redirect)}`;
   return JSON.stringify(serves);
 }

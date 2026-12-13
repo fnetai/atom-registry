@@ -13,7 +13,7 @@ targets:
   npm-default:
     type: npm
     enabled: true
-    version: "0.1.2"
+    version: "0.1.3"
     params:
       bin: atom-registry
       name: "@fnet/atom-registry"

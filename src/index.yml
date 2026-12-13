@@ -7,6 +7,10 @@ $meta:
       MCP server of this project, a program as a function of the package:
       engine.flow("publish").run({ name, version, file }).
     - |
+      let-run, served and write-address are about what an Atom runs and
+      where (fnetai/atom, the-flows-atom-runs.md and the-gateway.md): a
+      version let run, the address that serves it.
+    - |
       The Atom and the token come from the environment (ATOM_URL,
       ATOM_TOKEN). A tool takes neither: a token given to a tool would pass
       through the model that calls it. A caller of the library may give url
@@ -16,7 +20,7 @@ $meta:
 $play:
   entry: mcp
   steps:
-    - tools: [whoami, can-publish, make-scope, publish, read, versions, download, yank]
+    - tools: [whoami, can-publish, make-scope, publish, read, versions, download, yank, let-run, served, write-address]
     - input:
         type: object
         properties:
@@ -31,11 +35,19 @@ $play:
     - call: read
       with: { name: acme/login, range: "^1.2" }
     - fails: 'Error: The name "acme/login" is not @scope/name.'
+    # Letting run with no flow named is refused before any request is made.
+    - call: let-run
+      with: { name: "@acme/login", version: "1.2.0", flows: [] }
+    - fails: 'Error: The flows [] are not a list of at least one name; say which flows of the file may run.'
+    # An address with a port is refused before any request is made.
+    - call: write-address
+      with: { at: "shop.localhost:8080/quote", serves: { flow: { of: "@acme/quote" } } }
+    - fails: 'Error: The host of "shop.localhost:8080/quote" has a port; an address is named without one.'
 
 main:
   steps:
     - say:
-        return: "The registry of an Atom: whoami, can-publish, make-scope, publish, read, versions, download, yank. Ask through the MCP server (fnet cli --cli-mode mcp), or run a flow of this package."
+        return: "The registry of an Atom: whoami, can-publish, make-scope, publish, read, versions, download, yank; and what it runs: let-run, served, write-address. Ask through the MCP server (fnet cli --cli-mode mcp), or run a flow of this package."
 
 whoami:
   tool:
@@ -282,3 +294,111 @@ yank:
         result: answer
     - done:
         return: v::answer.body
+
+let-run:
+  tool:
+    title: Let a version run
+    description: Lets that Atom run the code of this version of @scope/name, as the account the Atom runs as, and with no wall around it; with runs false it takes that back. It asks a token of an administrator that names flow.run. Publishing alone runs nothing; an address that serves a flow (write-address) runs only a version let run so. Atom looks at the file first (flow.unfit when it imports what is not Bun's own).
+    input:
+      type: object
+      properties:
+        name: { type: string, description: "The name, @scope/name" }
+        version: { type: string, description: "The exact version" }
+        flows: { type: array, items: { type: string }, description: "The flows of the file that may run, at least one (needed when runs is true)" }
+        file: { type: string, description: "The file of the archive Atom runs", default: "package/dist/host/esm/index.js" }
+        runs: { type: boolean, description: "true lets it run, false takes that back", default: true }
+      required: [name, version]
+    annotations: { readOnlyHint: false, idempotentHint: true }
+  params:
+    - name
+    - version
+    - flows: []
+    - file: "package/dist/host/esm/index.js"
+    - runs: true
+    - url: ""
+    - token: ""
+  steps:
+    - body:
+        call: runs
+        args: { runs: v::runs, file: v::file, flows: v::flows }
+        result: body
+    - where:
+        call: path
+        args: { of: runs, name: v::name, version: v::version }
+        result: where
+    - ask:
+        call: request
+        args: { url: v::url, token: v::token, method: PUT, path: v::where, json: v::body }
+        result: answer
+    - done:
+        return: v::answer.body
+
+served:
+  tool:
+    title: What an address serves
+    description: Says what an address of that Atom's gateway serves now (files, a redirect or a flow), the version it gives, and whether the guest may open it; or, as nothing, why it gives none. It changes nothing and starts nothing.
+    input:
+      type: object
+      properties:
+        at: { type: string, description: "The host, then the path if any: shop.localhost, api.localhost/quote" }
+      required: [at]
+    annotations: { readOnlyHint: true }
+  params:
+    - at
+    - url: ""
+    - token: ""
+  steps:
+    - where:
+        call: path
+        args: { of: served, at: v::at }
+        result: where
+    - ask:
+        call: request
+        args: { url: v::url, token: v::token, path: v::where }
+        result: answer
+    - done:
+        return: v::answer.body
+
+write-address:
+  tool:
+    title: Write an address
+    description: Makes, or changes, the address of that Atom's gateway at a host and a path, so that it serves what is said (files of a version, a flow, or a redirect). What is missing on the way is made. An address that serves something else is changed only when it is of the same package, or with replace true; it is never emptied. An address that runs a flow is an administrator's to write, with a token that names flow.run.
+    input:
+      type: object
+      properties:
+        at: { type: string, description: "The host, then the path if any: shop.localhost, api.localhost/quote" }
+        serves: { type: object, description: "What it serves, with one key, as Atom writes it: { files: { of, version, folder, index, fallback } }, { flow: { of, version, flow, methods } } or { redirect: ... }. Without it the atoms are made and nothing is changed" }
+        replace: { type: boolean, description: "true changes an address that serves another package", default: false }
+      required: [at]
+    annotations: { readOnlyHint: false, idempotentHint: true }
+  params:
+    - at
+    - serves: null
+    - replace: false
+    - url: ""
+    - token: ""
+  steps:
+    - walk:
+        call: walk
+        args: { url: v::url, token: v::token, at: v::at, serves: v::serves }
+        result: found
+    - judge:
+        call: serves
+        args: { at: v::found.at, fresh: v::found.fresh, there: v::found.atom.doc.serves, asked: v::serves, replace: v::replace }
+        result: judged
+    - taken:
+        if::e::v.judged.taken:
+          raise: "e::Object.assign(new Error(v.judged.taken), { name: 'address.taken' })"
+    - change:
+        if::e::v.judged.change:
+          steps:
+            - where:
+                call: path
+                args: { of: atom, id: v::found.atom.id }
+                result: where
+            - ask:
+                call: request
+                args: { url: v::url, token: v::token, method: PATCH, path: v::where, json: "e::({ doc: { ...v.found.atom.doc, serves: v.serves } })", headers: "e::({ 'If-Match': `\"${v.found.atom.revision}\"` })" }
+                result: changed
+    - done:
+        return: "e::({ at: v.found.at, did: v.found.fresh ? 'made' : v.changed ? 'changed' : 'same', address: { id: v.found.atom.id, serves: (v.changed ? v.changed.body.doc.serves : v.found.atom.doc.serves) ?? null }, made: v.found.made, ...(v.changed ? { was: v.found.atom.doc.serves ?? null } : {}) })"

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseName, isVersion, scopePath, entryPath, canPath, versionPath, rangePath, uploadPath, filesPath, listPath } from '../src/address.js';
+import { parseName, isVersion, scopePath, entryPath, canPath, versionPath, rangePath, uploadPath, filesPath, listPath, runsPath, readAt, servedPath, atomPath, childPath, urnPath } from '../src/address.js';
+import runs from '../src/runs.js';
+import judge, { same, packageOf } from '../src/serves.js';
 
 const refused = (run) => assert.throws(run, (error) => error.name === 'input.invalid');
 
@@ -45,4 +47,57 @@ test('the listing takes a limit and a version to begin after (G13)', () => {
   assert.equal(listPath('@acme/login', { limit: 50, after: '1.2.3' }), '/api/v1/registry/@acme/login?limit=50&after=1.2.3');
   for (const limit of [0, 101, 1.5, 'many']) refused(() => listPath('@acme/login', { limit }));
   refused(() => listPath('@acme/login', { after: '^1' }));
+});
+
+test('where a version is let run (F2), and what is sent', () => {
+  assert.equal(runsPath('@acme/login', '1.2.3'), '/api/v1/registry/@acme/login/1.2.3/runs');
+  refused(() => runsPath('@acme/login', '^1'));
+  const file = 'package/dist/host/esm/index.js';
+  assert.deepEqual(runs({ runs: true, file, flows: ['quote'] }), { runs: true, file, flows: ['quote'] });
+  assert.deepEqual(runs({ runs: false, file, flows: ['quote'] }), { runs: false });
+  assert.deepEqual(runs({ runs: false }), { runs: false });
+  for (const flows of [[], undefined, null, 'quote', [''], [1]]) refused(() => runs({ runs: true, file, flows }));
+  refused(() => runs({ runs: true, file: '', flows: ['quote'] }));
+  refused(() => runs({ runs: 'yes', file, flows: ['quote'] }));
+});
+
+test('an address is a host, then parts of a path', () => {
+  assert.deepEqual(readAt('shop.localhost'), { at: 'shop.localhost', host: 'shop.localhost', parts: [], names: ['shop.localhost'] });
+  assert.deepEqual(readAt('Shop.LocalHost/Quote/'), { at: 'shop.localhost/Quote', host: 'shop.localhost', parts: ['Quote'], names: ['shop.localhost', 'Quote'] });
+  assert.deepEqual(readAt('api.localhost/v1/quote').names, ['api.localhost', 'v1', 'quote']);
+  for (const at of ['', '  ', null, 'https://shop.localhost', 'shop.localhost:8080', 'shop.localhost:8080/a', 'shop.localhost/a?b=1', 'shop.localhost/a#top', 'shop.localhost/a//b', 'shop.localhost//', '/a', 'shop.localhost/./a', 'shop.localhost/a/..'])
+    refused(() => readAt(at));
+});
+
+test('the paths of the gateway and of the atoms', () => {
+  assert.equal(servedPath('Shop.localhost/quote/'), '/api/v1/gateway/served?at=shop.localhost%2Fquote');
+  refused(() => servedPath('shop.localhost:80'));
+  assert.equal(atomPath('i7wYmckpsoeA'), '/api/v1/atoms/i7wYmckpsoeA');
+  refused(() => atomPath('../me'));
+  assert.equal(childPath('i7wYmckpsoeA', 'shop.localhost'), '/api/v1/atoms/i7wYmckpsoeA/child/shop.localhost');
+  assert.equal(childPath('i7wYmckpsoeA', 'a b?'), '/api/v1/atoms/i7wYmckpsoeA/child/a%20b%3F');
+  refused(() => childPath('i7wYmckpsoeA', ''));
+  assert.equal(urnPath('gateway'), '/api/v1/urn/gateway');
+  assert.equal(urnPath('type/gateway.host'), '/api/v1/urn/type%2Fgateway.host');
+});
+
+test('what an address that is there is given', () => {
+  const files = { files: { of: '@acme/shop', version: '^1', folder: 'package/dist/app/esm' } };
+  const flow = { flow: { of: '@acme/shop', version: '1.0.0', flow: 'quote', methods: ['POST'] } };
+  const other = { flow: { of: '@acme/other', flow: 'quote' } };
+  assert.equal(same({ a: 1, b: { c: [1, 2] } }, { b: { c: [1, 2] }, a: 1 }), true);
+  assert.equal(same({ a: [1, 2] }, { a: [2, 1] }), false);
+  assert.equal(packageOf(files), '@acme/shop');
+  assert.equal(packageOf({ redirect: { to: 'https://x.example' } }), null);
+  const at = 'shop.localhost';
+  assert.deepEqual(judge({ at, fresh: true, there: files, asked: other }), { change: false, taken: null });
+  assert.deepEqual(judge({ at, there: files, asked: null }), { change: false, taken: null });
+  assert.deepEqual(judge({ at, there: undefined, asked: files }), { change: true, taken: null });
+  assert.deepEqual(judge({ at, there: files, asked: JSON.parse(JSON.stringify({ files: { folder: 'package/dist/app/esm', version: '^1', of: '@acme/shop' } })) }), { change: false, taken: null });
+  assert.deepEqual(judge({ at, there: files, asked: flow }), { change: true, taken: null });
+  const taken = judge({ at, there: flow, asked: other });
+  assert.equal(taken.change, false);
+  assert.match(taken.taken, /serves the flow quote of @acme\/shop 1\.0\.0 now/);
+  assert.match(taken.taken, /replace: true/);
+  assert.deepEqual(judge({ at, there: flow, asked: other, replace: true }), { change: true, taken: null });
 });

@@ -3,12 +3,18 @@
 //
 // Needs ATOM_URL and ATOM_TOKEN (fnetai/atom: `bun try/local.ts <folder> <port>` writes the
 // token to <folder>/token). Without them the tests are skipped. Build first (fnet build).
+//
+// let-run, write-address of an address that runs a flow, and the request to it, need a token of
+// an administrator that names flow.run (F1, F2); they are skipped when whoami says the token does
+// not name it. ATOM_TOKEN_PLAIN, when set, is a token of the same Atom that does not name
+// flow.run: one test shows that letting run is refused to it (permission.denied).
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,10 +64,13 @@ const doc = { flownet: { cli: '1.36.0' }, runtime: 'bun', description: 'A flow t
 
 let atom;
 let guest;
-before(() => {
+let canRun = false;
+before(async () => {
   if (!ready) return;
   atom = connect();
   guest = connect({ ...process.env, ATOM_TOKEN: '' });
+  const me = await atom.call('whoami');
+  canRun = Array.isArray(me.token?.permissions) && me.token.permissions.includes('flow.run');
 });
 after(() => { atom?.close(); guest?.close(); });
 
@@ -191,4 +200,160 @@ test('publish sends the archive, and download brings the same bytes back (G16 to
 test('a version without files has none to fetch; the guest fetches nothing (G20)', { skip: !ready }, async () => {
   await fails(atom.call('download', { name, version: '1.0.0', to: join(tmpdir(), 'never.tgz') }), 'was published without files');
   await fails(guest.call('download', { name: `${scope}/files`, version: '1.0.0', to: join(tmpdir(), 'never.tgz') }), 'atom.not_found');
+});
+
+/** A package whose archive holds package/dist/host/esm/index.js, where a Flownet build puts the file an Atom runs. */
+function packHost(version, text) {
+  const dir = mkdtempSync(join(tmpdir(), 'atom-registry-'));
+  mkdirSync(join(dir, 'p', 'dist', 'host', 'esm'), { recursive: true });
+  writeFileSync(join(dir, 'p', 'package.json'), JSON.stringify({ name: '@probe/host', version, files: ['dist'] }));
+  writeFileSync(join(dir, 'p', 'dist', 'host', 'esm', 'index.js'), text);
+  execFileSync('bun', ['pm', 'pack', '--destination', join(dir, 'out')], { cwd: join(dir, 'p'), stdio: 'ignore' });
+  return join(dir, 'out', readdirSync(join(dir, 'out'))[0]);
+}
+
+// A file Atom may run (F5, F7): it imports nothing but Bun's own modules, and its default export
+// is a class with flow(name) that gives { run(params) }.
+const HOST = `import { createHash } from "node:crypto";
+export default class Engine {
+  constructor(context) { this.context = context || {}; }
+  flow(name) {
+    if (name !== "quote") throw new Error("No flow " + name);
+    const request = this.context.request;
+    return { run: async (params) => ({ quote: "q-" + createHash("sha256").update(String(params?.item ?? "")).digest("hex").slice(0, 8), item: params?.item ?? null, method: request?.method ?? null }) };
+  }
+}
+`;
+
+const hosted = `${scope}/quote`;
+const host = `${scope.slice(1)}.localhost`;
+const at = `${host}/api/quote`;
+const servesQuote = (methods) => ({ flow: { of: hosted, version: '1.0.0', flow: 'quote', methods } });
+
+test('let-run lets a version run, says it again, and takes it back (F2, F3)', { skip: !ready }, async (t) => {
+  if (!canRun) return t.skip('the token does not name flow.run');
+  await atom.call('publish', { name: hosted, version: '1.0.0', kind: 'fnet.flow', doc, file: packHost('1.0.0', HOST) });
+
+  const said = await atom.call('let-run', { name: hosted, version: '1.0.0', flows: ['quote'] });
+  assert.equal(said.version.version, '1.0.0');
+  assert.deepEqual(said.version.runs, { file: 'package/dist/host/esm/index.js', flows: ['quote'] });
+
+  const again = await atom.call('let-run', { name: hosted, version: '1.0.0', flows: ['quote'] });
+  assert.deepEqual(again.version.runs, said.version.runs);
+  assert.equal(again.version.id, said.version.id);
+  assert.deepEqual((await atom.call('read', { name: hosted, range: '1.0.0' })).version.runs, said.version.runs);
+
+  const back = await atom.call('let-run', { name: hosted, version: '1.0.0', runs: false });
+  assert.equal(back.version.runs, false);
+
+  // Let run again, for the address below.
+  await atom.call('let-run', { name: hosted, version: '1.0.0', flows: ['quote'] });
+});
+
+test('let-run: a file that imports a package is unfit; no flow named is refused before a request (F3)', { skip: !ready }, async (t) => {
+  if (!canRun) return t.skip('the token does not name flow.run');
+  await atom.call('publish', { name: hosted, version: '1.0.1', doc, file: packHost('1.0.1', 'import x from "lodash";\nexport default class Engine { flow() { return { run: async () => x } } }\n') });
+  await assert.rejects(atom.call('let-run', { name: hosted, version: '1.0.1', flows: ['quote'] }),
+    (error) => /flow\.unfit \(400\)/.test(error.message) && error.message.includes('imports') && error.message.includes('"lodash"'), 'expected flow.unfit with imports, "lodash"');
+  await fails(atom.call('let-run', { name: hosted, version: '1.0.0', flows: [] }), 'are not a list of at least one name');
+});
+
+test('let-run is refused to a token that does not name flow.run (F2)', { skip: !ready || !process.env.ATOM_TOKEN_PLAIN }, async () => {
+  const plain = connect({ ...process.env, ATOM_TOKEN: process.env.ATOM_TOKEN_PLAIN });
+  try {
+    if (!(await plain.call('whoami')).token?.permissions?.includes('flow.run')) {
+      await atom.call('publish', { name: `${scope}/plain`, version: '1.0.0', kind: 'fnet.flow', doc, file: packHost('1.0.0', HOST) });
+      await fails(plain.call('let-run', { name: `${scope}/plain`, version: '1.0.0', flows: ['quote'] }), 'permission.denied');
+    }
+  } finally { plain.close(); }
+});
+
+test('write-address makes the host and the parts, then finds them the same (GW1, F1)', { skip: !ready }, async (t) => {
+  if (!canRun) return t.skip('the token does not name flow.run');
+  const made = await atom.call('write-address', { at: `${host.toUpperCase()}/api/quote/`, serves: servesQuote(['POST']) });
+  assert.equal(made.at, at);
+  assert.equal(made.did, 'made');
+  assert.deepEqual(made.made, [host, 'api', 'quote']);
+  assert.deepEqual(made.address.serves, servesQuote(['POST']));
+  assert.equal(typeof made.address.id, 'string');
+  assert.equal('was' in made, false);
+
+  const same = await atom.call('write-address', { at, serves: { flow: { methods: ['POST'], flow: 'quote', version: '1.0.0', of: hosted } } });
+  assert.equal(same.did, 'same');
+  assert.deepEqual(same.made, []);
+  assert.equal(same.address.id, made.address.id);
+
+  const kept = await atom.call('write-address', { at });
+  assert.equal(kept.did, 'same');
+  assert.deepEqual(kept.address.serves, servesQuote(['POST']));
+});
+
+test('write-address changes what the same package serves, and says what was (W8)', { skip: !ready }, async (t) => {
+  if (!canRun) return t.skip('the token does not name flow.run');
+  const changed = await atom.call('write-address', { at, serves: servesQuote(['POST', 'GET']) });
+  assert.equal(changed.did, 'changed');
+  assert.deepEqual(changed.made, []);
+  assert.deepEqual(changed.was, servesQuote(['POST']));
+  assert.deepEqual(changed.address.serves, servesQuote(['POST', 'GET']));
+});
+
+/** One request to an address of the gateway, as a visitor sends it: its Host, no Origin. */
+function visit(address, { method = 'GET', json } = {}) {
+  const base = new URL(process.env.ATOM_URL);
+  const [name, ...parts] = address.split('/');
+  const body = json === undefined ? undefined : JSON.stringify(json);
+  return new Promise((resolve, reject) => {
+    const asked = httpRequest({
+      host: base.hostname, port: base.port, method, path: `/${parts.join('/')}`,
+      headers: { Host: `${name}:${base.port}`, ...(body ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } : {}) },
+    }, (response) => {
+      let text = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk) => { text += chunk; });
+      response.on('end', () => resolve({ status: response.statusCode, text }));
+    });
+    asked.on('error', reject);
+    asked.end(body);
+  });
+}
+
+test('served says the address runs the flow, and a request to it runs it (GW14, F13, F7)', { skip: !ready }, async (t) => {
+  if (!canRun) return t.skip('the token does not name flow.run');
+  const served = await atom.call('served', { at });
+  assert.equal(served.serves, 'flow');
+  assert.equal(served.version, '1.0.0');
+  assert.equal(served.flow, 'quote');
+  assert.equal(typeof served.address.id, 'string');
+  assert.equal(served.nothing, undefined);
+
+  const ran = await visit(at, { method: 'POST', json: { item: 'tea' } });
+  assert.equal(ran.status, 200, ran.text);
+  const value = JSON.parse(ran.text);
+  assert.equal(value.item, 'tea');
+  assert.equal(value.method, 'POST');
+  assert.match(value.quote, /^q-[0-9a-f]{8}$/);
+
+  await fails(atom.call('served', { at: `${host}/nothing/here` }), 'address.unknown');
+});
+
+test('write-address: another package is address.taken, unless replace is true', { skip: !ready }, async (t) => {
+  if (!canRun) return t.skip('the token does not name flow.run');
+  const other = `${scope}/other`;
+  await atom.call('publish', { name: other, version: '1.0.0', kind: 'fnet.flow', doc });
+  const asked = { flow: { of: other, flow: 'quote' } };
+  await assert.rejects(atom.call('write-address', { at, serves: asked }),
+    (error) => error.message.includes('address.taken') && error.message.includes(`the flow quote of ${hosted} 1.0.0`) && error.message.includes('replace: true'), 'expected address.taken');
+  assert.deepEqual((await atom.call('write-address', { at })).address.serves, servesQuote(['POST', 'GET']));
+
+  const replaced = await atom.call('write-address', { at, serves: asked, replace: true });
+  assert.equal(replaced.did, 'changed');
+  assert.deepEqual(replaced.was, servesQuote(['POST', 'GET']));
+  assert.deepEqual(replaced.address.serves, asked);
+});
+
+test('write-address: what Atom refuses comes back with its field; a port is refused before a request', { skip: !ready }, async (t) => {
+  await fails(atom.call('write-address', { at: `${host}:8791/api/quote`, serves: servesQuote(['POST']) }), 'has a port');
+  if (!canRun) return t.skip('the token does not name flow.run');
+  await assert.rejects(atom.call('write-address', { at: `${host}/api/other`, serves: { flow: { of: hosted, methods: ['FETCH'] } } }),
+    (error) => error.message.includes('address.refused (400)') && error.message.includes('serves.flow.methods'), 'expected address.refused of serves.flow.methods');
 });

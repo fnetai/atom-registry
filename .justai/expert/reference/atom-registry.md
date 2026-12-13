@@ -347,5 +347,8 @@ writes a token to `<folder>/token`.
 - A scope, an entry and their permissions are managed in Atom, not here.
 - `write-address` never takes a `serves` away, and removes, moves or renames no address; who
   may open an address (its grant list) is set in Atom.
+- `write-address` makes the atoms of the way one by one. When the last is refused (a `serves`
+  Atom does not take), the host and the parts made before it stay, serving nothing; writing
+  the address again finds them and goes on from there.
 - Letting run in a session (with the proof of signing in) is not here: a token of an
   administrator that names `flow.run` is.

@@ -81,8 +81,8 @@ test('whoami says whose token this is', { skip: !ready }, async () => {
 });
 
 test('can-publish: the token may, the guest may not (G11)', { skip: !ready }, async () => {
-  assert.deepEqual(await atom.call('can-publish', { name }), { publish: true });
-  assert.deepEqual(await guest.call('can-publish', { name }), { publish: false });
+  assert.equal((await atom.call('can-publish', { name })).publish, true);
+  assert.equal((await guest.call('can-publish', { name })).publish, false);
 });
 
 test('make-scope makes a scope once, and answers it again (G4)', { skip: !ready }, async () => {
@@ -356,4 +356,15 @@ test('write-address: what Atom refuses comes back with its field; a port is refu
   if (!canRun) return t.skip('the token does not name flow.run');
   await assert.rejects(atom.call('write-address', { at: `${host}/api/other`, serves: { flow: { of: hosted, methods: ['FETCH'] } } }),
     (error) => error.message.includes('address.refused (400)') && error.message.includes('serves.flow.methods'), 'expected address.refused of serves.flow.methods');
+});
+
+test('host-lets says which host names the gateway answers; can-publish says runs (GW17, G11)', { skip: !ready }, async () => {
+  const yes = await atom.call('host-lets', { name: 'shop.localhost' });
+  assert.deepEqual(yes, { name: 'shop.localhost', lets: true });
+  const no = await atom.call('host-lets', { name: 'shop.example.com' });
+  assert.equal(no.lets, false);
+  await fails(atom.call('host-lets', { name: 'Shop.localhost:8080' }), 'input.invalid');
+  const can = await atom.call('can-publish', { name });
+  assert.equal(typeof can.runs, 'boolean');
+  assert.equal((await guest.call('can-publish', { name })).runs, false);
 });

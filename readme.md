@@ -13,7 +13,7 @@ It is a Flownet flow project. Each thing a program does with the registry is one
 | Flow | Does |
 | --- | --- |
 | `whoami` | says whose token this is, and what it may do |
-| `can-publish` | says whether the token could publish a new version of a name now |
+| `can-publish` | says whether the token could publish a new version of a name now, and let a version of it run |
 | `make-scope` | makes a scope (`@acme`), owned by whoever asks |
 | `publish` | publishes one version of `@scope/name`, with its archive when a file is given |
 | `read` | reads a version, by its number or as the highest a range gives (`^1.2`) |
@@ -23,6 +23,7 @@ It is a Flownet flow project. Each thing a program does with the registry is one
 | `let-run` | lets the Atom run the code of a version, of the flows named; or takes that back |
 | `served` | says what an address of the gateway serves now, or why it serves nothing |
 | `write-address` | makes or changes the address of the gateway at a host and a path, so that it serves what is said |
+| `host-lets` | says whether the gateway would answer a host of a name, before it is written |
 
 ## Which Atom, and as whom
 

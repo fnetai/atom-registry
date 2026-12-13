@@ -20,7 +20,7 @@ $meta:
 $play:
   entry: mcp
   steps:
-    - tools: [whoami, can-publish, make-scope, publish, read, versions, download, yank, let-run, served, write-address]
+    - tools: [whoami, can-publish, make-scope, publish, read, versions, download, yank, let-run, served, write-address, host-lets]
     - input:
         type: object
         properties:
@@ -47,7 +47,7 @@ $play:
 main:
   steps:
     - say:
-        return: "The registry of an Atom: whoami, can-publish, make-scope, publish, read, versions, download, yank; and what it runs: let-run, served, write-address. Ask through the MCP server (fnet cli --cli-mode mcp), or run a flow of this package."
+        return: "The registry of an Atom: whoami, can-publish, make-scope, publish, read, versions, download, yank; and what it runs: let-run, served, write-address, host-lets. Ask through the MCP server (fnet cli --cli-mode mcp), or run a flow of this package."
 
 whoami:
   tool:
@@ -69,7 +69,7 @@ whoami:
 can-publish:
   tool:
     title: May I publish
-    description: Says whether this server's token could publish a new version of a name now. Ask before a publish, to refuse early.
+    description: Says whether this server's token could publish a new version of a name now (publish), and whether it could let a version of that name run (runs; an Atom before its step 6 says publish alone). Ask before a publish, to refuse early.
     input:
       type: object
       properties:
@@ -402,3 +402,29 @@ write-address:
                 result: changed
     - done:
         return: "e::({ at: v.found.at, did: v.found.fresh ? 'made' : v.changed ? 'changed' : 'same', address: { id: v.found.atom.id, serves: (v.changed ? v.changed.body.doc.serves : v.found.atom.doc.serves) ?? null }, made: v.found.made, ...(v.changed ? { was: v.found.atom.doc.serves ?? null } : {}) })"
+
+host-lets:
+  tool:
+    title: May a host be named so
+    description: Says whether that Atom's gateway would answer a host of this name (lets), as its start settings say; asked before a host is written, which is refused otherwise (address.refused). A name in another form (upper case, a port, an address of a machine) is input.invalid. It changes nothing.
+    input:
+      type: object
+      properties:
+        name: { type: string, description: "The host name: shop.localhost" }
+      required: [name]
+    annotations: { readOnlyHint: true }
+  params:
+    - name
+    - url: ""
+    - token: ""
+  steps:
+    - where:
+        call: path
+        args: { of: lets, name: v::name }
+        result: where
+    - ask:
+        call: request
+        args: { url: v::url, token: v::token, path: v::where }
+        result: answer
+    - done:
+        return: v::answer.body

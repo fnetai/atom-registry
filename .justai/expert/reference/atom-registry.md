@@ -16,7 +16,7 @@ summary: |
   Flownet flow project: each request to the registry is a flow, a tool of the MCP server and a
   function of the library. This document covers where the address and the token come from and
   where a token may go, each flow (whoami, can-publish, make-scope, publish, read, versions,
-  download, yank, let-run, served, write-address) with what it takes, asks, gives and how it
+  download, yank, let-run, served, write-address, host-lets) with what it takes, asks, gives and how it
   fails, the archive of a version, letting a version run and writing the address of the
   gateway that serves it, using it from a program and from an agent, how it is checked, and
   its limits.
@@ -37,6 +37,11 @@ queries:
   - "How do I write an address of an Atom's gateway from a program?"
   - "How do I make an address of an Atom run a flow?"
   - "Why does write-address say address.taken?"
+  - "How do I ask whether an Atom would answer a host name?"
+  - "Could this token let a version run, asked before publishing?"
+  - "host-lets"
+  - "GET /api/v1/gateway/lets"
+  - "can-publish runs"
   - "How do I change what an address of the gateway serves?"
   - "What does an address of an Atom serve now?"
   - "Why is let-run refused with permission.denied?"
@@ -135,6 +140,7 @@ Every flow takes `url` and `token` besides what is listed (library callers only)
 | `let-run` | `name`, `version`, `flows`, `file` (`package/dist/host/esm/index.js`), `runs` (true) | `PUT .../<version>/runs` | `{ scope, entry, version }` |
 | `served` | `at` | `GET /api/v1/gateway/served?at=` | `{ address: { id }, serves, open: { guest }, ... }` |
 | `write-address` | `at`, `serves`, `replace` (false) | `GET /api/v1/urn/gateway`, then `GET /api/v1/atoms/<id>/child/<name>` for the host and each part, `POST /api/v1/atoms` for each that is missing, `PATCH /api/v1/atoms/<id>` for a change | `{ at, did, address: { id, serves }, made, was }` |
+| `host-lets` | `name` | `GET /api/v1/gateway/lets?name=` | `{ name, lets }` |
 
 A version is `{ id, version, doc, files, yanked, withdrawn, published_at, published_by }`, with
 `files` as `{ build: { digest, size, count } }` or `{}`, and `runs` as `{ file, flows }` or
@@ -206,6 +212,20 @@ flow the `version` that runs and the `flow`; of files the `version`; of a redire
 `archive`, `folder`, `unloadable`, or `entry` to who may not get the entry). Where no
 address serves that the token may get: `address.unknown`. It changes nothing and starts
 nothing.
+
+### `host-lets`
+
+Asks whether the gateway would answer a host of that name (GW17 of `the-gateway.md`): a name
+the Atom's start settings let and none of its own. It is asked of anyone and changes nothing.
+Ask it before `write-address` makes a host, which an Atom refuses otherwise
+(`address.refused`, `field: "name"`). A name that is not in the form of one (upper case, a
+port, an address of a machine) is `input.invalid`. An Atom from before `92742d0` (2026-12-13)
+has no such request: `path.unknown`.
+
+`can-publish` answers `{ publish, runs }` from the same Atom on (G11): `runs` is whether the
+one who asks could let a version of that name run (an administrator; a token that names
+`flow.run` and `atom.get` and reaches the entry, else the scope, else the registry). An
+older Atom answers `publish` alone.
 
 ### `write-address`
 

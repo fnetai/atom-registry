@@ -150,4 +150,10 @@ export function urnPath(urn) {
   return `/api/v1/urn/${encodeURIComponent(urn)}`;
 }
 
-export default { parseName, isVersion, scopePath, entryPath, canPath, versionPath, rangePath, uploadPath, filesPath, listPath, runsPath, readAt, servedPath, atomPath, childPath, urnPath };
+/** Whether a host may be named so (GW17): the name as one query value; Atom judges its form. */
+export function letsPath(name) {
+  if (typeof name !== 'string' || !name.trim()) throw refuse('The host name', name, 'is empty; give a host name: shop.localhost.');
+  return `/api/v1/gateway/lets?name=${encodeURIComponent(name.trim())}`;
+}
+
+export default { letsPath, parseName, isVersion, scopePath, entryPath, canPath, versionPath, rangePath, uploadPath, filesPath, listPath, runsPath, readAt, servedPath, atomPath, childPath, urnPath };

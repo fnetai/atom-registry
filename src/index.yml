@@ -307,6 +307,9 @@ let-run:
         flows: { type: array, items: { type: string }, description: "The flows of the file that may run, at least one (needed when runs is true)" }
         file: { type: string, description: "The file of the archive Atom runs", default: "package/dist/host/esm/index.js" }
         runs: { type: boolean, description: "true lets it run, false takes that back", default: true }
+        roles: { type: object, description: "Who answers the asks of its flows: a role name, as an ask's of says it, to 1 to 32 targets, each user:<id> or group:<id or urn> ({ finance: [\"group:group/administrators\"] }). Atom keeps these in the place of the ones before." }
+        direct: { type: boolean, description: "true lets an ask name user: and group: targets itself" }
+        secrets: { type: object, description: "The version's declared secret names, each to a secret of the Vault by name, or to { secret, version } ({ payment_key: \"stripe-live\" }); {} takes every binding back, leaving it out keeps them. The token also names vault.write." }
       required: [name, version]
     annotations: { readOnlyHint: false, idempotentHint: true }
   params:
@@ -315,12 +318,15 @@ let-run:
     - flows: []
     - file: "package/dist/host/esm/index.js"
     - runs: true
+    - roles: null
+    - direct: null
+    - secrets: null
     - url: ""
     - token: ""
   steps:
     - body:
         call: runs
-        args: { runs: v::runs, file: v::file, flows: v::flows }
+        args: { runs: v::runs, file: v::file, flows: v::flows, roles: v::roles, direct: v::direct, secrets: v::secrets }
         result: body
     - where:
         call: path

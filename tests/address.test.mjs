@@ -115,3 +115,37 @@ test('what an address that is there is given', () => {
   assert.match(taken.taken, /replace: true/);
   assert.deepEqual(judge({ at, there: flow, asked: other, replace: true }), { change: true, taken: null });
 });
+
+import { triggerDoc } from '../src/trigger.js';
+
+test('triggerDoc: a trigger by a time or by a change, as Atom takes it (TR2, TR3, TR15)', () => {
+  const runs = { of: '@acme/counter', flow: 'tidy', params: { older_than_days: 14 } };
+  assert.deepEqual(triggerDoc({ name: 'nightly', runs, every: 86400, at: 10800 }),
+    { name: 'nightly', type: 'trigger', every: 86400, at: 10800, runs });
+  assert.deepEqual(triggerDoc({ name: 'on-orders', runs: { of: '@acme/shop' }, on: { under: 'Abc123', kinds: ['created'], types: ['order'] }, off: false }),
+    { name: 'on-orders', type: 'trigger', on: { under: 'Abc123', kinds: ['created'], types: ['order'] }, off: false, runs: { of: '@acme/shop' } });
+  // null is not saying it.
+  assert.deepEqual(triggerDoc({ name: 'm', runs: { of: '@a/b' }, every: 60, at: null, on: null, off: null }), { name: 'm', type: 'trigger', every: 60, runs: { of: '@a/b' } });
+  const bad = [
+    { name: '', runs, every: 60 },
+    { name: 'a/b', runs, every: 60 },
+    { name: 'n', runs: 'x', every: 60 },
+    { name: 'n', runs: { of: 'acme/counter' }, every: 60 },
+    { name: 'n', runs: { of: '@a/b', what: 1 }, every: 60 },
+    { name: 'n', runs: { of: '@a/b', params: [] }, every: 60 },
+    { name: 'n', runs },
+    { name: 'n', runs, every: 60, on: { under: 'x' } },
+    { name: 'n', runs, every: 59 },
+    { name: 'n', runs, every: 604801 },
+    { name: 'n', runs, every: 60.5 },
+    { name: 'n', runs, every: 60, at: 60 },
+    { name: 'n', runs, on: { under: 'x' }, at: 0 },
+    { name: 'n', runs, on: {} },
+    { name: 'n', runs, on: { under: 'x', kinds: ['made'] } },
+    { name: 'n', runs, on: { under: 'x', kinds: [] } },
+    { name: 'n', runs, on: { under: 'x', types: ['a', 'a'] } },
+    { name: 'n', runs, on: { under: 'x', where: 1 } },
+    { name: 'n', runs, every: 60, off: 'no' },
+  ];
+  for (const said of bad) refused(() => triggerDoc(said));
+});

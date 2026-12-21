@@ -31,6 +31,7 @@ const MESSAGES = {
   'address.refused': 'Atom refused the address: a name or a serves that is not one, or the files or the flow of an entry this token may not get.',
   'address.unknown': 'No address there serves anything this token may get.',
   'flow.unfit': 'Atom will not let that file run: it is no file of the archive, is too long, is no module, or imports what is not Bun\'s own.',
+  'trigger.refused': 'Atom refused the trigger: a part of it is not one a trigger takes.',
   'sign_in.again': 'Atom asks for the proof of signing in again; a token of an administrator that names flow.run needs none.',
   'sign_in.too_many': 'Too many tries; wait before the next.',
 };

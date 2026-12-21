@@ -20,7 +20,7 @@ $meta:
 $play:
   entry: mcp
   steps:
-    - tools: [whoami, can-publish, make-scope, publish, read, versions, download, yank, let-run, served, write-address, host-lets]
+    - tools: [whoami, can-publish, make-scope, publish, read, versions, download, yank, let-run, served, write-address, host-lets, write-trigger]
     - input:
         type: object
         properties:
@@ -43,11 +43,15 @@ $play:
     - call: write-address
       with: { at: "shop.localhost:8080/quote", serves: { flow: { of: "@acme/quote" } } }
     - fails: 'Error: The host of "shop.localhost:8080/quote" has a port; an address is named without one.'
+    # A trigger that says neither a time nor a change is refused before any request is made.
+    - call: write-trigger
+      with: { name: nightly, runs: { of: "@acme/counter", flow: tidy } }
+    - fails: "Error: A trigger says every (seconds, 60 to 604800) or on ({ under: <id of an atom> })."
 
 main:
   steps:
     - say:
-        return: "The registry of an Atom: whoami, can-publish, make-scope, publish, read, versions, download, yank; and what it runs: let-run, served, write-address, host-lets. Ask through the MCP server (fnet cli --cli-mode mcp), or run a flow of this package."
+        return: "The registry of an Atom: whoami, can-publish, make-scope, publish, read, versions, download, yank; and what it runs: let-run, served, write-address, host-lets, write-trigger. Ask through the MCP server (fnet cli --cli-mode mcp), or run a flow of this package."
 
 whoami:
   tool:
@@ -434,3 +438,37 @@ host-lets:
         result: answer
     - done:
         return: v::answer.body
+
+write-trigger:
+  tool:
+    title: Write a trigger
+    description: Makes, or changes, a trigger of that Atom under its root triggers, by name, that runs one flow of a version every so many seconds (every, at) or when an atom changes at or below a place (on). One that says the same is left as it is (writing it again would begin it anew); one that runs another package is changed only with replace true. It is never removed here. Asks a token of an administrator that names flow.run.
+    input:
+      type: object
+      properties:
+        name: { type: string, description: "The trigger's name under triggers" }
+        runs: { type: object, description: "What it runs, as an address says it: { of: \"@scope/name\", flow, version, params }" }
+        every: { type: integer, description: "A trigger by a time: every so many seconds, 60 to 604800, counted from the epoch" }
+        at: { type: integer, description: "With every: seconds after each whole every, 0 to less than every (every 86400, at 10800 is 03:00 UTC)" }
+        on: { type: object, description: "A trigger by a change: { under: <id of an atom>, kinds?: [created, updated, moved, removed], types?: [...] }" }
+        off: { type: boolean, description: "true keeps it from firing" }
+        replace: { type: boolean, description: "true changes a trigger that runs another package", default: false }
+      required: [name, runs]
+    annotations: { readOnlyHint: false, idempotentHint: true }
+  params:
+    - name
+    - runs
+    - every: null
+    - at: null
+    - on: null
+    - off: null
+    - replace: false
+    - url: ""
+    - token: ""
+  steps:
+    - write:
+        call: trigger
+        args: { url: v::url, token: v::token, name: v::name, runs: v::runs, every: v::every, at: v::at, on: v::on, off: v::off, replace: v::replace }
+        result: written
+    - done:
+        return: v::written

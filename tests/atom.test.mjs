@@ -108,7 +108,9 @@ test('publish makes the entry and the version; the same publish may be sent agai
   assert.equal(again.again, true);
   assert.equal(again.version.id, first.version.id);
 
-  await fails(atom.call('publish', { name, version: '1.0.0', doc: { ...doc, runtime: 'node' } }), 'version.exists');
+  // Another content under the same number. (Not runtime: 'node': an Atom refuses that runtime
+  // first, registry.runtime_unsupported, since Flownet supports Bun and Rust only.)
+  await fails(atom.call('publish', { name, version: '1.0.0', doc: { ...doc, description: 'Another flow.' } }), 'version.exists');
 });
 
 test('a later version may leave the kind out; another kind is refused (G5)', { skip: !ready }, async () => {
@@ -242,6 +244,13 @@ test('let-run lets a version run, says it again, and takes it back (F2, F3)', { 
   assert.deepEqual(again.version.runs, said.version.runs);
   assert.equal(again.version.id, said.version.id);
   assert.deepEqual((await atom.call('read', { name: hosted, range: '1.0.0' })).version.runs, said.version.runs);
+
+  // roles go with it (AS3): a role to the administrators' group, which Atom writes by its id.
+  const withRoles = await atom.call('let-run', { name: hosted, version: '1.0.0', flows: ['quote'], roles: { approver: ['group:group/administrators'] } });
+  assert.deepEqual(Object.keys(withRoles.version.runs.roles), ['approver']);
+  assert.match(withRoles.version.runs.roles.approver[0], /^group:/);
+  // A version that declares no secrets cannot bind one (VT5): Atom says so, naming it.
+  await assert.rejects(atom.call('let-run', { name: hosted, version: '1.0.0', flows: ['quote'], secrets: { pay_key: 'nothing' } }), /pay_key|input\.invalid|permission/);
 
   const back = await atom.call('let-run', { name: hosted, version: '1.0.0', runs: false });
   assert.equal(back.version.runs, false);

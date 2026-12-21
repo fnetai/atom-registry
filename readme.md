@@ -91,6 +91,22 @@ an administrator that names `flow.run` (`permission.denied` otherwise), and Atom
 file first: one that imports what is not Bun's own is refused (`flow.unfit`, with the import).
 Publishing alone runs nothing. `runs: false` takes the saying back.
 
+**Who answers, and which secrets.** The same request can say who answers the asks of the
+version's flows, and bind the secrets it declares to secrets of the Vault (since 0.1.4):
+
+```js
+await registry.flow("let-run").run({
+  name: "@acme/expenses", version: "1.2.0", flows: ["approve"],
+  roles: { finance: ["group:group/administrators"] },   // an ask's of → user:<id> or group:<id or urn>
+  // direct: true,                                      // lets an ask name user:/group: itself
+  secrets: { payment_key: "stripe-live" },              // declared name → Vault secret (or { secret, version })
+});
+```
+
+Atom keeps the `roles` it is sent in the place of the ones before, so say them each time a
+version is let run; `secrets` left out keeps what was bound, and `{}` takes every binding back.
+Binding a secret asks a token that also names `vault.write`.
+
 `write-address` makes what is missing on the way (the host, then each part) and answers
 `did`: `made`, `changed` or `same`. It never takes a `serves` away. An address that serves
 another package is left as it is (`address.taken`, nothing sent) unless `replace: true` is

@@ -59,6 +59,20 @@ test('where a version is let run (F2), and what is sent', () => {
   for (const flows of [[], undefined, null, 'quote', [''], [1]]) refused(() => runs({ runs: true, file, flows }));
   refused(() => runs({ runs: true, file: '', flows: ['quote'] }));
   refused(() => runs({ runs: 'yes', file, flows: ['quote'] }));
+  // roles, direct and secrets go with runs: true (AS3, VT5); null is not saying them.
+  const roles = { finance: ['group:group/administrators', 'user:1uWfK5VM5jRF'] };
+  assert.deepEqual(runs({ runs: true, file, flows: ['quote'], roles, direct: true, secrets: { payment_key: 'stripe', mail: { secret: 'mail', version: 2 } } }),
+    { runs: true, file, flows: ['quote'], roles, direct: true, secrets: { payment_key: 'stripe', mail: { secret: 'mail', version: 2 } } });
+  assert.deepEqual(runs({ runs: true, file, flows: ['quote'], roles: null, direct: null, secrets: null }), { runs: true, file, flows: ['quote'] });
+  assert.deepEqual(runs({ runs: true, file, flows: ['quote'], secrets: {} }), { runs: true, file, flows: ['quote'], secrets: {} });
+  for (const bad of [{}, [], 'finance', { Finance: ['group:x'] }, { __proto__x: [] }, { finance: [] }, { finance: ['group/administrators'] }, { finance: ['user:a', 'user:a'] }]) {
+    refused(() => runs({ runs: true, file, flows: ['quote'], roles: bad }));
+  }
+  refused(() => runs({ runs: true, file, flows: ['quote'], direct: 'yes' }));
+  for (const bad of [[], 'x', { 'Pay-Key': 'x' }, { pay: '' }, { pay: { secret: 'x' } }, { pay: { secret: 'x', version: 0 } }, { pay: { secret: 'x', version: 1, extra: 1 } }]) {
+    refused(() => runs({ runs: true, file, flows: ['quote'], secrets: bad }));
+  }
+  refused(() => runs({ runs: false, roles }));
 });
 
 test('an address is a host, then parts of a path', () => {

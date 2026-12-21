@@ -21,6 +21,7 @@ It is a Flownet flow project. Each thing a program does with the registry is one
 | `download` | fetches the archive of a version into a file, checked against its digest |
 | `yank` | takes a version back from ranges (its number still reads), or gives it again |
 | `let-run` | lets the Atom run the code of a version, of the flows named; or takes that back |
+| `write-trigger` | makes or changes a trigger that runs a flow of a version by a time (`every`, `at`) or by a change (`on`) |
 | `served` | says what an address of the gateway serves now, or why it serves nothing |
 | `write-address` | makes or changes the address of the gateway at a host and a path, so that it serves what is said |
 | `host-lets` | says whether the gateway would answer a host of a name, before it is written |
@@ -90,6 +91,21 @@ runs as, with no wall around it: the code can do what that account can. So it as
 an administrator that names `flow.run` (`permission.denied` otherwise), and Atom looks at the
 file first: one that imports what is not Bun's own is refused (`flow.unfit`, with the import).
 Publishing alone runs nothing. `runs: false` takes the saying back.
+
+**A trigger.** A flow of a version can run by a time or when an atom changes (since 0.1.5):
+
+```js
+await registry.flow("write-trigger").run({
+  name: "nightly",                                         // under the root triggers
+  runs: { of: "@acme/counter", flow: "tidy", params: { older_than_days: 14 } },
+  every: 86400, at: 10800,                                 // each day at 03:00 UTC
+  // on: { under: "<id of an atom>", kinds: ["created"] }  // or: when an atom changes there
+});                                                        // { did: "made" | "changed" | "same", trigger, was? }
+```
+
+One that says the same is left as it is (writing a trigger again begins it anew); one that
+runs another package is changed only with `replace: true`; none is removed. It asks a token of
+an administrator that names `flow.run`.
 
 **Who answers, and which secrets.** The same request can say who answers the asks of the
 version's flows, and bind the secrets it declares to secrets of the Vault (since 0.1.4):

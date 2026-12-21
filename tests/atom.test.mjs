@@ -377,3 +377,34 @@ test('host-lets says which host names the gateway answers; can-publish says runs
   assert.equal(typeof can.runs, 'boolean');
   assert.equal((await guest.call('can-publish', { name })).runs, false);
 });
+
+test('write-trigger makes a trigger, finds it the same, changes it, and leaves another package\'s (TR1 to TR3, TR15)', { skip: !ready }, async (t) => {
+  if (!canRun) return t.skip('the token does not name flow.run');
+  const trigger = `${scope.slice(1)}-every-hour`;
+  const runs = { of: hosted, flow: 'quote', params: { item: 'tea' } };
+
+  const made = await atom.call('write-trigger', { name: trigger, runs, every: 3600 });
+  assert.equal(made.did, 'made');
+  assert.deepEqual(made.trigger.doc, { name: trigger, type: 'trigger', every: 3600, runs });
+
+  const same = await atom.call('write-trigger', { name: trigger, runs: { params: { item: 'tea' }, flow: 'quote', of: hosted }, every: 3600 });
+  assert.equal(same.did, 'same');
+  assert.equal(same.trigger.id, made.trigger.id);
+
+  const changed = await atom.call('write-trigger', { name: trigger, runs, every: 86400, at: 10800 });
+  assert.equal(changed.did, 'changed');
+  assert.equal(changed.was.every, 3600);
+  assert.deepEqual({ every: changed.trigger.doc.every, at: changed.trigger.doc.at }, { every: 86400, at: 10800 });
+
+  const other = `${scope}/other`;
+  await assert.rejects(atom.call('write-trigger', { name: trigger, runs: { of: other }, every: 3600 }),
+    (error) => error.message.includes('trigger.taken') || (error.message.includes(`runs quote of ${hosted} now`) && error.message.includes('replace: true')), 'expected trigger.taken');
+  const replaced = await atom.call('write-trigger', { name: trigger, runs: { of: other, flow: 'quote' }, every: 3600, replace: true });
+  assert.equal(replaced.did, 'changed');
+  assert.equal(replaced.was.runs.of, hosted);
+
+  // By a change: under an atom this token may get.
+  const root = await atom.call('whoami', {});
+  assert.ok(root);
+  await fails(atom.call('write-trigger', { name: `${trigger}-both`, runs, every: 3600, on: { under: 'x' } }), 'not both');
+});

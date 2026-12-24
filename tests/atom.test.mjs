@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 
 const ready = Boolean(process.env.ATOM_URL && process.env.ATOM_TOKEN);
-const program = fileURLToPath(new URL('../.workspace/dist/cli/esm/index.js', import.meta.url));
+const program = fileURLToPath(new URL('../.workspace/bun/dist/cli/esm/index.js', import.meta.url));
 
 /** An MCP client over the standard streams of the built program: enough to call tools. */
 function connect(env = process.env) {
